@@ -102,7 +102,7 @@ import {ReceiptsMiddleware} from '../repositories/event/preprocessor/receiptsMid
 import {RepliesUpdaterMiddleware} from '../repositories/event/preprocessor/repliesUpdaterMiddleware';
 import {ServiceMiddleware} from '../repositories/event/preprocessor/serviceMiddleware';
 import {FederationEventProcessor} from '../repositories/event/processor/federationEventProcessor';
-import {GiphyRepository} from '../repositories/extension/giphyRepository';
+import {FixtureAwareGiphyRepository} from '../repositories/extension/fixtureAwareGiphyRepository';
 import {GiphyService} from '../repositories/extension/giphyService';
 import {IntegrationRepository} from '../repositories/integration/integrationRepository';
 import {IntegrationService} from '../repositories/integration/integrationService';
@@ -303,7 +303,7 @@ export class App {
 
     repositories.asset = container.resolve(AssetRepository);
 
-    repositories.giphy = new GiphyRepository(new GiphyService());
+    repositories.giphy = new FixtureAwareGiphyRepository(new GiphyService());
     repositories.properties = new PropertiesRepository(
       new PropertiesService(),
       selfService,
