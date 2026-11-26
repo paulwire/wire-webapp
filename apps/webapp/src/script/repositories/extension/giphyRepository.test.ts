@@ -204,4 +204,28 @@ describe('Giphy Repository', () => {
       expect(giphyService.getById).toHaveBeenCalledWith(randomFooGiphyResponse.data.id);
     });
   });
+
+  describe('getTrendingGifs', () => {
+    it('maps trending GIFs for when no search term is given', async () => {
+      const giphyService = new GiphyService(container.resolve(APIClient));
+      const giphyRepository = new GiphyRepository(giphyService);
+
+      jest.spyOn(giphyService, 'getTrending').mockResolvedValueOnce({
+        data: [getByIdResponse.data, {...getByIdResponse.data, caption: 'second', url: 'second-url'}],
+        pagination: {count: 2, offset: 0, total_count: 2},
+      } as unknown as Awaited<ReturnType<typeof giphyService.getTrending>>);
+
+      const gifs = await giphyRepository.getTrendingGifs();
+
+      expect(giphyService.getTrending).toHaveBeenCalled();
+      expect(gifs).toHaveLength(2);
+      expect(gifs[0]).toEqual({
+        animated: getByIdResponse.data.images.downsized.url,
+        static: getByIdResponse.data.images.fixed_width_still.url,
+        title: getByIdResponse.data.caption,
+        url: getByIdResponse.data.url,
+      });
+      expect(gifs[1].url).toBe('second-url');
+    });
+  });
 });

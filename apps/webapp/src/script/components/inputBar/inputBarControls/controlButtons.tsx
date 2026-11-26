@@ -153,6 +153,7 @@ const ControlButtons: FunctionComponent<ControlButtonsProps> = ({
             </li>
           </>
         )}
+        {showGiphyButton === true && isFilesharingEnabled && <GiphyButton onGifClick={onGifClick} />}
         <li aria-hidden="true">
           <FormatSeparator />
         </li>
@@ -170,28 +171,28 @@ const ControlButtons: FunctionComponent<ControlButtonsProps> = ({
 
   return (
     <>
+      {showFormatButton && (
+        <li>
+          <FormatTextButton isActive={isFormatActive} onClick={onFormatClick} />
+        </li>
+      )}
+      {showEmojiButton && (
+        <li>
+          <EmojiButton isActive={isEmojiActive} onClick={onEmojiClick} />
+        </li>
+      )}
+      {isCellsUploadEnabled && (
+        <li>
+          <CellImageUploadButton onClick={onCellImageUpload} />
+        </li>
+      )}
+      {isCellsUploadEnabled && (
+        <li>
+          <CellAssetUploadButton onClick={onCellAssetUpload} />
+        </li>
+      )}
       {showGiphyButton === true && isFilesharingEnabled && (
         <>
-          {showFormatButton && (
-            <li>
-              <FormatTextButton isActive={isFormatActive} onClick={onFormatClick} />
-            </li>
-          )}
-          {showEmojiButton && (
-            <li>
-              <EmojiButton isActive={isEmojiActive} onClick={onEmojiClick} />
-            </li>
-          )}
-          {isCellsUploadEnabled && (
-            <li>
-              <CellImageUploadButton onClick={onCellImageUpload} />
-            </li>
-          )}
-          {isCellsUploadEnabled && (
-            <li>
-              <CellAssetUploadButton onClick={onCellAssetUpload} />
-            </li>
-          )}
           <li aria-hidden="true">
             <FormatSeparator />
           </li>

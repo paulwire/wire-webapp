@@ -21,6 +21,7 @@ import {isNonEmptyString} from '@sindresorhus/is';
 
 import type {GiphyService} from './giphyService';
 
+import type {GiphyImage} from '../../apiClient/giphy/giphyImage';
 import {Logger, getLogger} from '../../util/logger';
 
 const bytesPerKibibyte = 1024;
@@ -140,31 +141,58 @@ export class GiphyRepository {
       this.currentOffset =
         this.currentOffset < pagination.total_count - gifPaginationStep ? this.currentOffset + gifPaginationStep : 0;
 
-      const result = [];
-
-      for (const {images, url, caption} of gifs) {
-        const staticGif = images.fixed_width_still;
-        const animatedGif = images.downsized;
-        const exceedsMaxSize = parseInt(animatedGif.size, 10) > options.maxSize;
-
-        if (!exceedsMaxSize) {
-          result.push({
-            animated: animatedGif.url,
-            static: staticGif.url,
-            title: caption,
-            url,
-          });
-        }
-
-        if (result.length === options.maxResults) {
-          break;
-        }
-      }
-
-      return result;
+      return this.filterBySize(gifs, options.maxSize, options.maxResults);
     } catch (error: unknown) {
       this.logger.warn(`Unable to fetch GIF for query: ${query}`, {error});
       throw error;
     }
+  }
+
+  /**
+   * Get a selection of currently trending GIFs, for when no search term is given.
+   */
+  async getTrendingGifs(options?: GetGifOptions): Promise<Gif[]> {
+    options = {
+      maxResults: GiphyRepository.CONFIG.MAX_RESULTS,
+      maxSize: GiphyRepository.CONFIG.MAX_SIZE,
+      ...options,
+    };
+
+    try {
+      const {data: gifs} = await this.giphyService.getTrending({
+        // we need more GIFs in the cache to be able to filter out too large GIFs
+        limit: 100,
+      });
+
+      return this.filterBySize(gifs, options.maxSize, options.maxResults);
+    } catch (error: unknown) {
+      this.logger.warn('Unable to fetch trending GIFs', {error});
+      throw error;
+    }
+  }
+
+  private filterBySize(gifs: GiphyImage[], maxSize: number, maxResults: number): Gif[] {
+    const result = [];
+
+    for (const {images, url, caption} of gifs) {
+      const staticGif = images.fixed_width_still;
+      const animatedGif = images.downsized;
+      const exceedsMaxSize = parseInt(animatedGif.size, 10) > maxSize;
+
+      if (!exceedsMaxSize) {
+        result.push({
+          animated: animatedGif.url,
+          static: staticGif.url,
+          title: caption,
+          url,
+        });
+      }
+
+      if (result.length === maxResults) {
+        break;
+      }
+    }
+
+    return result;
   }
 }

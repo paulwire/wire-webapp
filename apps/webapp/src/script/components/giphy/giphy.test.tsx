@@ -19,6 +19,10 @@
 
 import {fireEvent, render, waitFor} from '@testing-library/react';
 
+import userEvent from '@testing-library/user-event';
+import {amplify} from 'amplify';
+
+import {giphySearchReworkFeatureToggleName} from '../../featureToggles/startupFeatureToggleNames';
 import {GiphyRepository} from '../../repositories/extension/giphyRepository';
 import {withThemeAndRootContext} from '../../auth/util/test/testUtil';
 import {translateForTest} from '../../util/test/translateForTest';
@@ -27,6 +31,7 @@ import {
   createRootContextValueForTest,
   createRootProviderWrapperForTest,
 } from '../../page/testSupport/rootContextTestSupport';
+import {WebAppEvents} from '../../webAppEvents';
 
 import {Giphy, GiphyState} from '.';
 
@@ -34,7 +39,11 @@ const inputValue = 'Yammy yammy';
 type GetDefaultPropsResult = {giphyRepository: GiphyRepository; inputValue: string; onClose: jest.Mock<any, any, any>};
 const getDefaultProps = (): GetDefaultPropsResult => {
   return {
-    giphyRepository: {getGifs: jest.fn().mockResolvedValue([]), resetOffset: jest.fn()} as unknown as GiphyRepository,
+    giphyRepository: {
+      getGifs: jest.fn().mockResolvedValue([]),
+      getTrendingGifs: jest.fn().mockResolvedValue([]),
+      resetOffset: jest.fn(),
+    } as unknown as GiphyRepository,
     inputValue,
     onClose: jest.fn(),
   };
@@ -45,6 +54,15 @@ const rootProviderWrapper = createRootProviderWrapperForTest(
   createRootContextValueForTest({
     fireAndForgetInvoker: createExecutingFireAndForgetInvokerForTest(),
     translate: translateForTest,
+  }),
+);
+const rootProviderWrapperWithSearchReworkEnabled = createRootProviderWrapperForTest(
+  createRootContextValueForTest({
+    fireAndForgetInvoker: createExecutingFireAndForgetInvokerForTest(),
+    translate: translateForTest,
+    isFeatureToggleEnabled: featureToggleName => {
+      return featureToggleName === giphySearchReworkFeatureToggleName;
+    },
   }),
 );
 
@@ -96,5 +114,228 @@ describe('Giphy', () => {
       return getByTestId(closeButtonId);
     });
     expect(getByText('extensionsGiphyNoGifs')).not.toBeNull();
+  });
+
+  describe('with the giphy-search-rework toggle enabled', () => {
+    it('renders an editable, pre-filled search box instead of the read-only query label', async () => {
+      const {getByDisplayValue, getByTestId} = render(
+        withThemeAndRootContext(
+          <Giphy {...getDefaultProps()} defaultGiphyState={GiphyState.RESULT} />,
+          rootProviderWrapperWithSearchReworkEnabled,
+        ),
+      );
+      await waitFor(() => {
+        return getByTestId(closeButtonId);
+      });
+      expect(getByDisplayValue(inputValue)).not.toBeNull();
+    });
+
+    it('shows a random default GIF, already sendable, when opened without input text', async () => {
+      const gif = {animated: 'trending.gif', static: 'trending.png', title: 'trending', url: 'trending-url'};
+      const props = {
+        ...getDefaultProps(),
+        inputValue: '',
+        giphyRepository: {
+          getGifs: jest.fn().mockResolvedValue([]),
+          getTrendingGifs: jest.fn().mockResolvedValue([gif]),
+          resetOffset: jest.fn(),
+        } as unknown as GiphyRepository,
+      };
+      const {getByDisplayValue, getByRole} = render(
+        withThemeAndRootContext(<Giphy {...props} />, rootProviderWrapperWithSearchReworkEnabled),
+      );
+
+      expect(getByDisplayValue('')).not.toBeNull();
+
+      await waitFor(() => {
+        return expect(getByRole('button', {name: 'accessibility.giphyModal.sendGif'})).toBeEnabled();
+      });
+      expect(props.giphyRepository.getGifs).not.toHaveBeenCalled();
+      expect(getByRole('button', {name: 'accessibility.giphyModal.showGifs'})).not.toBeNull();
+    });
+
+    it('shows a random grid of GIFs when the grid icon is clicked with nothing typed', async () => {
+      const gifA = {animated: 'a.gif', static: 'a.png', title: 'gif a', url: 'url-a'};
+      const gifB = {animated: 'b.gif', static: 'b.png', title: 'gif b', url: 'url-b'};
+      const props = {
+        ...getDefaultProps(),
+        inputValue: '',
+        giphyRepository: {
+          getGifs: jest.fn().mockResolvedValue([]),
+          getTrendingGifs: jest.fn().mockResolvedValue([gifA, gifB]),
+          resetOffset: jest.fn(),
+        } as unknown as GiphyRepository,
+      };
+      const {getByRole, getAllByRole} = render(
+        withThemeAndRootContext(<Giphy {...props} />, rootProviderWrapperWithSearchReworkEnabled),
+      );
+
+      await waitFor(() => {
+        return expect(getByRole('button', {name: 'accessibility.giphyModal.showGifs'})).not.toBeNull();
+      });
+
+      fireEvent.click(getByRole('button', {name: 'accessibility.giphyModal.showGifs'}));
+
+      await waitFor(() => {
+        return expect(getAllByRole('button', {name: 'accessibility.giphyModal.selectGif'})).toHaveLength(2);
+      });
+    });
+
+    it('re-searches with the edited term when the search box is submitted', async () => {
+      const props = getDefaultProps();
+      const {getByDisplayValue} = render(
+        withThemeAndRootContext(<Giphy {...props} />, rootProviderWrapperWithSearchReworkEnabled),
+      );
+
+      await waitFor(() => {
+        return expect(props.giphyRepository.getGifs).toHaveBeenCalledWith(inputValue);
+      });
+
+      const searchInput = getByDisplayValue(inputValue);
+      fireEvent.change(searchInput, {target: {value: 'new search term'}});
+      fireEvent.submit(searchInput.closest('form') as HTMLFormElement);
+
+      await waitFor(() => {
+        return expect(props.giphyRepository.getGifs).toHaveBeenCalledWith('new search term');
+      });
+    });
+
+    it('searches automatically a short while after typing, without pressing Enter', async () => {
+      jest.useFakeTimers({advanceTimers: true});
+      try {
+        const props = getDefaultProps();
+        const {getByDisplayValue} = render(
+          withThemeAndRootContext(<Giphy {...props} />, rootProviderWrapperWithSearchReworkEnabled),
+        );
+
+        await waitFor(() => {
+          return expect(props.giphyRepository.getGifs).toHaveBeenCalledWith(inputValue);
+        });
+
+        const searchInput = getByDisplayValue(inputValue);
+        fireEvent.change(searchInput, {target: {value: 'typed without enter'}});
+
+        // no explicit submit (no Enter, no icon click)
+        expect(props.giphyRepository.getGifs).not.toHaveBeenCalledWith('typed without enter');
+
+        await waitFor(() => {
+          return expect(props.giphyRepository.getGifs).toHaveBeenCalledWith('typed without enter');
+        });
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('ignores an empty or whitespace-only search submission', async () => {
+      const props = getDefaultProps();
+      const {getByDisplayValue} = render(
+        withThemeAndRootContext(<Giphy {...props} />, rootProviderWrapperWithSearchReworkEnabled),
+      );
+
+      await waitFor(() => {
+        return expect(props.giphyRepository.getGifs).toHaveBeenCalledWith(inputValue);
+      });
+      (props.giphyRepository.getGifs as jest.Mock).mockClear();
+
+      const searchInput = getByDisplayValue(inputValue);
+      await userEvent.clear(searchInput);
+      fireEvent.submit(searchInput.closest('form') as HTMLFormElement);
+
+      expect(props.giphyRepository.getGifs).not.toHaveBeenCalled();
+    });
+
+    it('shows a default GIF instead of a dead end when the search box is cleared', async () => {
+      const searchGif = {animated: 'animated.gif', static: 'static.png', title: 'cat', url: 'cat-url'};
+      const defaultGif = {animated: 'trending.gif', static: 'trending.png', title: 'trending', url: 'trending-url'};
+      const props = {
+        ...getDefaultProps(),
+        giphyRepository: {
+          getGifs: jest.fn().mockResolvedValue([searchGif]),
+          getTrendingGifs: jest.fn().mockResolvedValue([defaultGif]),
+          resetOffset: jest.fn(),
+        } as unknown as GiphyRepository,
+      };
+      const {getByDisplayValue, getByRole} = render(
+        withThemeAndRootContext(<Giphy {...props} />, rootProviderWrapperWithSearchReworkEnabled),
+      );
+
+      await waitFor(() => {
+        return expect(getByRole('button', {name: 'accessibility.giphyModal.sendGif'})).toBeEnabled();
+      });
+
+      const searchInput = getByDisplayValue(inputValue);
+      await userEvent.clear(searchInput);
+
+      await waitFor(() => {
+        return expect(props.giphyRepository.getTrendingGifs).toHaveBeenCalled();
+      });
+      expect(getByRole('button', {name: 'accessibility.giphyModal.sendGif'})).toBeEnabled();
+    });
+
+    it('shows a grid of selectable GIFs when a search returns multiple results', async () => {
+      const gifA = {animated: 'a.gif', static: 'a.png', title: 'gif a', url: 'url-a'};
+      const gifB = {animated: 'b.gif', static: 'b.png', title: 'gif b', url: 'url-b'};
+      const props = {
+        ...getDefaultProps(),
+        giphyRepository: {
+          getGifs: jest.fn().mockResolvedValue([gifA, gifB]),
+          resetOffset: jest.fn(),
+        } as unknown as GiphyRepository,
+      };
+      const {getByDisplayValue, getAllByRole, getByRole} = render(
+        withThemeAndRootContext(<Giphy {...props} />, rootProviderWrapperWithSearchReworkEnabled),
+      );
+
+      await waitFor(() => {
+        return expect(props.giphyRepository.getGifs).toHaveBeenCalledWith(inputValue);
+      });
+
+      const searchInput = getByDisplayValue(inputValue);
+      fireEvent.change(searchInput, {target: {value: 'new search term'}});
+      fireEvent.submit(searchInput.closest('form') as HTMLFormElement);
+
+      await waitFor(() => {
+        return expect(getAllByRole('button', {name: 'accessibility.giphyModal.selectGif'})).toHaveLength(2);
+      });
+      expect(getByRole('button', {name: 'accessibility.giphyModal.sendGif'})).toBeDisabled();
+
+      fireEvent.click(getAllByRole('button', {name: 'accessibility.giphyModal.selectGif'})[0]);
+
+      expect(getByRole('button', {name: 'accessibility.giphyModal.sendGif'})).toBeEnabled();
+    });
+
+    it('sends the GIF tagged with the query that produced it, not text typed afterward', async () => {
+      jest.useFakeTimers({advanceTimers: true});
+      try {
+        const publishSpy = jest.spyOn(amplify, 'publish');
+        const gif = {animated: 'animated.gif', static: 'static.png', title: 'cat', url: 'cat-url'};
+        const props = {
+          ...getDefaultProps(),
+          giphyRepository: {
+            getGifs: jest.fn().mockResolvedValue([gif]),
+            resetOffset: jest.fn(),
+          } as unknown as GiphyRepository,
+        };
+        const {getByDisplayValue, getByRole} = render(
+          withThemeAndRootContext(<Giphy {...props} />, rootProviderWrapperWithSearchReworkEnabled),
+        );
+
+        await waitFor(() => {
+          return expect(props.giphyRepository.getGifs).toHaveBeenCalledWith(inputValue);
+        });
+
+        const searchInput = getByDisplayValue(inputValue);
+        fireEvent.change(searchInput, {target: {value: 'typed but not searched yet'}});
+
+        // The debounce window hasn't elapsed, so no search has run for the newly typed text.
+        expect(props.giphyRepository.getGifs).not.toHaveBeenCalledWith('typed but not searched yet');
+
+        fireEvent.click(getByRole('button', {name: 'accessibility.giphyModal.sendGif'}));
+
+        expect(publishSpy).toHaveBeenCalledWith(WebAppEvents.EXTENSIONS.GIPHY.SEND, gif.animated, inputValue);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
   });
 });

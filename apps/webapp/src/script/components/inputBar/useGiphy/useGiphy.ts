@@ -23,6 +23,8 @@ import type {FireAndForgetInvoker} from '@enormora/fire-and-forget';
 import {amplify} from 'amplify';
 
 import {Config} from '../../../config';
+import {giphySearchReworkFeatureToggleName} from '../../../featureToggles/startupFeatureToggleNames';
+import {StartupFeatureToggleName} from '../../../featureToggles/startupFeatureToggles';
 import {MessageRepository, OutgoingQuote} from '../../../repositories/conversation/messageRepository';
 import {Conversation} from '../../../repositories/entity/conversation';
 import {WebAppEvents} from '../../../webAppEvents';
@@ -36,6 +38,7 @@ interface UseGiphyProps {
   conversation: Conversation;
   cancelMesssageEditing: () => void;
   fireAndForgetInvoker: FireAndForgetInvoker;
+  isFeatureToggleEnabled: (featureName: StartupFeatureToggleName) => boolean;
 }
 
 type UseGiphyResult = {
@@ -52,15 +55,24 @@ export const useGiphy = ({
   conversation,
   cancelMesssageEditing,
   fireAndForgetInvoker,
+  isFeatureToggleEnabled,
 }: UseGiphyProps): UseGiphyResult => {
+  const isGiphySearchReworkEnabled = isFeatureToggleEnabled(giphySearchReworkFeatureToggleName);
   const isMessageFormatButtonsFlagEnabled = Config.getConfig().FEATURE.ENABLE_MESSAGE_FORMAT_BUTTONS;
 
+  // Behind the `giphy-search-rework` toggle so the editable search modal doesn't reach
+  // everyone until the rework has been validated. Like the other standalone actions (ping,
+  // file/image upload), it only shows while there's no draft: opening it with a drafted
+  // message would otherwise run an automatic search for the drafted text.
   const showGiphyButton = useMemo(() => {
+    if (isGiphySearchReworkEnabled) {
+      return text.length === 0;
+    }
     if (isMessageFormatButtonsFlagEnabled) {
       return text.length > 0;
     }
     return text.length > 0 && text.length <= maxLength;
-  }, [text.length, maxLength, isMessageFormatButtonsFlagEnabled]);
+  }, [isGiphySearchReworkEnabled, text.length, maxLength, isMessageFormatButtonsFlagEnabled]);
 
   const handleGifClick = (): void => {
     return openGiphy(text);
